@@ -222,16 +222,17 @@ def is_pdep(rxn):
 
     Parameters
     ----------
-    rxn : `ReacInfo`
+    rxn : `Reaction`
         Reaction object of interest
 
     Returns
     -------
     ``True`` if third-body, falloff, or chemically activated reaction.
     """
-    return (isinstance(rxn, ct.ThreeBodyReaction) or
-            isinstance(rxn, ct.FalloffReaction) or
-            isinstance(rxn, ct.ChemicallyActivatedReaction)
+    rxn_type = rxn.reaction_type
+    return (rxn_type.startswith('three-body') or
+            rxn_type.startswith('falloff') or
+            'chemically' in rxn_type
             )
 
 
@@ -1160,13 +1161,18 @@ def test(lang, home_dir, build_dir, mech_filename, therm_filename=None,
                         multi_thread=multiprocessing.cpu_count()
                         )
         #We're going to need the c autodiff interface for testing the jacobian
-        create_jacobian('c', gas=gas,
-                        optimize_cache=cache_optimization,
-                        build_path=build_dir,
-                        no_shared=no_shared,
-                        last_spec=last_spec,
-                        auto_diff=True
-                        )
+        # Skip autodiff generation if adept is not available
+        try:
+            import adept
+            create_jacobian('c', gas=gas,
+                            optimize_cache=cache_optimization,
+                            build_path=build_dir,
+                            no_shared=no_shared,
+                            last_spec=last_spec,
+                            auto_diff=True
+                            )
+        except ImportError:
+            print('Warning: adept not found, skipping autodiff code generation')
 
     if compile_jacob:
         #write and compile the dydt python wrapper
@@ -1174,8 +1180,13 @@ def test(lang, home_dir, build_dir, mech_filename, therm_filename=None,
             safe_remove('pyjacob.so')
             generate_wrapper('c', build_dir)
 
-        safe_remove('adjacob.so')
-        generate_wrapper('c', build_dir, auto_diff=True)
+        # Only generate autodiff wrapper if adept is available
+        try:
+            import adept
+            safe_remove('adjacob.so')
+            generate_wrapper('c', build_dir, auto_diff=True)
+        except ImportError:
+            print('Warning: adept not found, skipping autodiff wrapper compilation')
 
         if lang == 'cuda':
             safe_remove('cu_pyjacob.so')
@@ -1202,15 +1213,15 @@ def test(lang, home_dir, build_dir, mech_filename, therm_filename=None,
     # modification
     idx_rev_pmod = [
                 i for i, idx in enumerate(idx_rev) if
-                isinstance(gas.reaction(idx), ct.ThreeBodyReaction) or
-                isinstance(gas.reaction(idx), ct.FalloffReaction) or
-                isinstance(gas.reaction(idx), ct.ChemicallyActivatedReaction)
+                gas.reaction(idx).reaction_type.startswith('three-body') or
+                gas.reaction(idx).reaction_type.startswith('falloff') or
+                'chemically' in gas.reaction(idx).reaction_type
                 ]
 
     # Check mechanism for Plog or Chebyshev reactions... if any, can't
     # compare Jacobian to TChem
-    if any([isinstance(rxn, ct.PlogReaction) or
-            isinstance(rxn, ct.ChebyshevReaction) for rxn in gas.reactions()
+    if any(['plog' in rxn.reaction_type or
+            'chebyshev' in rxn.reaction_type for rxn in gas.reactions()
             ]):
         print('TChem comparison disabled; '
               'not compatible with Plog or Chebyshev reactions.'
@@ -1291,7 +1302,11 @@ def test(lang, home_dir, build_dir, mech_filename, therm_filename=None,
         pres = state[2]
         mass_frac = state[3:]
 
-        ajac = AutodiffJacob(pres, pyjacob.fwd_spec_map)
+        ajac = None
+        try:
+            ajac = AutodiffJacob(pres, pyjacob.fwd_spec_map)
+        except (ModuleNotFoundError, ImportError):
+            pass
 
         gas.TPY = temp, pres, mass_frac
 
@@ -1325,7 +1340,9 @@ def test(lang, home_dir, build_dir, mech_filename, therm_filename=None,
         # Jacobian matrix
         test_jacob = np.zeros((gas.n_species) * (gas.n_species))
         pyjacob.eval_jacobian(0, pres, y_dummy, test_jacob)
-        jacob = ajac.eval_jacobian(gas)
+        jacob = None
+        if ajac is not None:
+            jacob = ajac.eval_jacobian(gas)
 
 
         print()
@@ -1427,49 +1444,51 @@ def test(lang, home_dir, build_dir, mech_filename, therm_filename=None,
         print('L2 norm difference of "zero" dydt: {:.2e}'.format(err))
 
         # Calculate error in Jacobian matrix
-        non_zero = np.where(abs(test_jacob) > 1.e-30)[0]
-        zero = np.where(test_jacob == 0.)[0]
-        err = abs((test_jacob[non_zero] - jacob[non_zero]) /
-                  jacob[non_zero]
-                  )
-        max_err = np.max(err)
-        loc = non_zero[np.argmax(err)]
-        err = np.linalg.norm(err) * 100.
-        print('Max error in non-zero Jacobian: {:.2e}% '
-              '@ index {}'.format(max_err * 100., loc))
-        print('L2 norm of relative error of Jacobian: '
-              '{:.2e} %'.format(err))
-        err_jac_max[i] = max_err
-        err_jac[i] = err
+        if jacob is not None:
+            non_zero = np.where(abs(test_jacob) > 1.e-30)[0]
+            zero = np.where(test_jacob == 0.)[0]
+            err = abs((test_jacob[non_zero] - jacob[non_zero]) /
+                      jacob[non_zero]
+                      )
+            max_err = np.max(err)
+            loc = non_zero[np.argmax(err)]
+            err = np.linalg.norm(err) * 100.
+            print('Max error in non-zero Jacobian: {:.2e}% '
+                  '@ index {}'.format(max_err * 100., loc))
+            print('L2 norm of relative error of Jacobian: '
+                  '{:.2e} %'.format(err))
+            err_jac_max[i] = max_err
+            err_jac[i] = err
 
-        # Thresholded error
-        non_zero = np.where(abs(test_jacob) >
-                            np.linalg.norm(test_jacob) / 1.e20
-                            )[0]
-        if non_zero.shape[0] == 0:
-            continue
-        err = abs((test_jacob[non_zero] - jacob[non_zero]) /
-                  jacob[non_zero]
-                  )
-        max_err = np.max(err)
-        loc = non_zero[np.argmax(err)]
-        err = np.linalg.norm(err) * 100.
-        err_jac_thr[i] = err
-        print('L2 norm of thresholded relative error of Jacobian: '
-              '{:.2e} %'.format(err))
+            # Thresholded error
+            non_zero = np.where(abs(test_jacob) >
+                                np.linalg.norm(test_jacob) / 1.e20
+                                )[0]
+            if non_zero.shape[0] != 0:
+                err = abs((test_jacob[non_zero] - jacob[non_zero]) /
+                          jacob[non_zero]
+                          )
+                max_err = np.max(err)
+                loc = non_zero[np.argmax(err)]
+                err = np.linalg.norm(err) * 100.
+                err_jac_thr[i] = err
+                print('L2 norm of thresholded relative error of Jacobian: '
+                      '{:.2e} %'.format(err))
 
-        err_jac_thr_max[i] = max_err
-        print('Max thresholded relative error of Jacobian: {:.2e}% '
-              '@ index {}'.format(max_err * 100., loc))
+                err_jac_thr_max[i] = max_err
+                print('Max thresholded relative error of Jacobian: {:.2e}% '
+                      '@ index {}'.format(max_err * 100., loc))
 
-        err = np.linalg.norm(test_jacob - jacob) / np.linalg.norm(jacob)
-        err_jac_norm[i] = err
-        print('L2 norm error of Jacobian: {:.2e}'.format(err))
+            err = np.linalg.norm(test_jacob - jacob) / np.linalg.norm(jacob)
+            err_jac_norm[i] = err
+            print('L2 norm error of Jacobian: {:.2e}'.format(err))
 
-        err = np.linalg.norm(test_jacob[zero] - jacob[zero])
-        err_jac_zero[i] = err
-        print('L2 norm difference of "zero" Jacobian: '
-              '{:.2e}'.format(err))
+            err = np.linalg.norm(test_jacob[zero] - jacob[zero])
+            err_jac_zero[i] = err
+            print('L2 norm difference of "zero" Jacobian: '
+                  '{:.2e}'.format(err))
+        else:
+            print('Skipping autodiff Jacobian comparison (adjacob not available)')
 
         # Compare against TChem, if enabled
         if tchem_flag:

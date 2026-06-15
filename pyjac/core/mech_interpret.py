@@ -974,18 +974,26 @@ def read_mech_ct(filename=None, gas=None):
             The updated pyjac reaction with appropriate third body efficiencies
         """
 
+        # Check if reaction has third body information (Cantera 3.0+)
+        if not hasattr(ct_rxn, 'third_body') or ct_rxn.third_body is None:
+            return reac
+
+        third_body = ct_rxn.third_body
+        efficiencies = third_body.efficiencies
+        default_eff = third_body.default_efficiency
+
         # See if single species acts as third body
-        if rxn.default_efficiency == 0.0 \
-                and len(ct_rxn.efficiencies.keys()) == 1\
-                and list(ct_rxn.efficiencies.values())[0] == 1\
+        if default_eff == 0.0 \
+                and len(efficiencies) == 1\
+                and list(efficiencies.values())[0] == 1\
                 and reac.pdep:
-            reac.pdep_sp = list(rxn.efficiencies.keys())[0]
+            reac.pdep_sp = list(efficiencies.keys())[0]
         else:
             for sp in gas.species_names:
-                if sp in ct_rxn.efficiencies:
-                    reac.thd_body_eff.append([sp, ct_rxn.efficiencies[sp]])
-                elif ct_rxn.default_efficiency != 1.0:
-                    reac.thd_body_eff.append([sp, ct_rxn.default_efficiency])
+                if sp in efficiencies:
+                    reac.thd_body_eff.append([sp, efficiencies[sp]])
+                elif default_eff != 1.0:
+                    reac.thd_body_eff.append([sp, default_eff])
         return reac
 
     for rxn in gas.reactions():

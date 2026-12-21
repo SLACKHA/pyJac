@@ -38,7 +38,7 @@ partially stirred reactor (PaSR) module:
 .. code-block:: bash
 
     python -m pyjac.functional_tester.partially_stirred_reactor \
-    --mech data/h2o2.yaml--input data/pasr_input.yaml \
+    --mech data/h2o2.yaml --input data/pasr_input.yaml \
     --output h2_pasr_output.npy
 
 Then, functional testing using this data can be performed via:
@@ -216,9 +216,9 @@ if we have 1000 states to evaluate:
                                 for rxn in gas.reactions()]
                                 ).sum()
     def __is_pdep(rxn):
-        return (isinstance(rxn, ct.ThreeBodyReaction) or
-            isinstance(rxn, ct.FalloffReaction) or
-            isinstance(rxn, ct.ChemicallyActivatedReaction)
+        return (rxn.reaction_type.startswith('three-body') or
+            rxn.reaction_type.startswith('falloff') or
+            rxn.reaction_type.startswith('chemically-activated')
             )
 
     num_pdep = np.array([__is_pdep(rxn)

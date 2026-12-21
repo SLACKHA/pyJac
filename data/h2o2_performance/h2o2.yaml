@@ -1,5 +1,5 @@
 description: |-
-  nits(length='cm', time='s', quantity='mol', act_energy='cal/mol')
+  units(length='cm', time='s', quantity='mol', act_energy='cal/mol')
 
 generator: cti2yaml
 cantera-version: 3.0.1

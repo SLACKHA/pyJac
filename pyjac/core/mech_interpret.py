@@ -22,7 +22,9 @@ from . import chem_utilities as chem
 CANTERA_FLAG = False
 try:
     import cantera as ct
-    version = tuple(map(int, ct.__version__.split('.')))
+    # tolerate pre-release suffixes such as '3.0.0b1'
+    version = tuple(int(re.match(r'\d+', v).group())
+                    for v in ct.__version__.split('.')[:3])
     if version < (2, 3, 0):
         print('Parsing of Cantera mechanisms requires at least version 2.3.0 in order to access species thermo properties...')
         print('Detected version is only {}'.format(ct.__version__))
@@ -1096,7 +1098,7 @@ def read_mech_ct(filename=None, gas=None):
                                  ' division by zero!.'.format(len(reacs)))
             if rxn.reaction_type.split('-')[-1] == 'SRI':
                 reac.sri = True
-                reac.sri_par = rxn.falloff.parameters.tolist()
+                reac.sri_par = rxn.rate.falloff_coeffs.tolist()
 
         elif (rxn.reaction_type=='pressure-dependent-Arrhenius'):
             reac = chem.ReacInfo(rxn.reversible,

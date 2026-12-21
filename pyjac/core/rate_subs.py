@@ -923,7 +923,7 @@ def write_rxn_pressure_mod(path, lang, specs, reacs,
         if auto_diff:
             file.write('#include "adept.h"\n'
                        'using adept::adouble;\n'
-                       '#define fmax(a, b) (a.value() > b ? a : adouble(b))\n')
+                       '#define fmax(a, b) (adouble(a).value() > b ? adouble(a) : adouble(b))\n')
         file.write('\n')
 
     # list of reactions with third-body or pressure-dependence

@@ -76,3 +76,8 @@ pyjacob_wrapper.c
 pytchem_wrapper.c
 
 *.o
+
+# generated from pyjacob_setup.py.in
+pyjac/pywrap/pyjacob_setup.py
+pyjac/pywrap/adjacob_setup.py
+pyjac/pywrap/adjacob_wrapper.cpp

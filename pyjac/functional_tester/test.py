@@ -134,6 +134,17 @@ class ReactorConstVol(object):
         return np.hstack((dTdt, dYdt))
 
 
+def adept_available():
+    """Check whether the Adept C++ autodiff header can be found by ``g++``."""
+    try:
+        return subprocess.run(['g++', '-fsyntax-only', '-x', 'c++', '-I/usr/local/include/', '-'],
+                              input=b'#include "adept.h"\n',
+                              stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL).returncode == 0
+    except OSError:
+        return False
+
+
 def convert_mech(mech_filename, therm_filename=None):
     """Convert a mechanism and return a string with the filename.
 
@@ -1144,6 +1155,8 @@ def test(lang, home_dir, build_dir, mech_filename, therm_filename=None,
                           reactions=[gas.reaction(rxn) for rxn in reacs]
                           )
 
+    have_adept = adept_available()
+
     if generate_jacob:
         #remove the old jaclist
         safe_remove(os.path.join(build_dir, 'jacobs', 'jac_list_c'))
@@ -1162,8 +1175,7 @@ def test(lang, home_dir, build_dir, mech_filename, therm_filename=None,
                         )
         #We're going to need the c autodiff interface for testing the jacobian
         # Skip autodiff generation if adept is not available
-        try:
-            import adept
+        if have_adept:
             create_jacobian('c', gas=gas,
                             optimize_cache=cache_optimization,
                             build_path=build_dir,
@@ -1171,7 +1183,7 @@ def test(lang, home_dir, build_dir, mech_filename, therm_filename=None,
                             last_spec=last_spec,
                             auto_diff=True
                             )
-        except ImportError:
+        else:
             print('Warning: adept not found, skipping autodiff code generation')
 
     if compile_jacob:
@@ -1181,11 +1193,10 @@ def test(lang, home_dir, build_dir, mech_filename, therm_filename=None,
             generate_wrapper('c', build_dir)
 
         # Only generate autodiff wrapper if adept is available
-        try:
-            import adept
+        if have_adept:
             safe_remove('adjacob.so')
             generate_wrapper('c', build_dir, auto_diff=True)
-        except ImportError:
+        else:
             print('Warning: adept not found, skipping autodiff wrapper compilation')
 
         if lang == 'cuda':
@@ -1220,8 +1231,8 @@ def test(lang, home_dir, build_dir, mech_filename, therm_filename=None,
 
     # Check mechanism for Plog or Chebyshev reactions... if any, can't
     # compare Jacobian to TChem
-    if any(['plog' in rxn.reaction_type or
-            'chebyshev' in rxn.reaction_type for rxn in gas.reactions()
+    if any(['pressure-dependent' in rxn.reaction_type or
+            'Chebyshev' in rxn.reaction_type for rxn in gas.reactions()
             ]):
         print('TChem comparison disabled; '
               'not compatible with Plog or Chebyshev reactions.'

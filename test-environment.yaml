@@ -11,5 +11,5 @@ dependencies:
   - pyyaml>=3.11
   - python=${PYTHON}
   - optionloop>1.0.3
-  - cantera>=2.3.0
+  - cantera>=3.0.0
   - pytest>=3.0.1

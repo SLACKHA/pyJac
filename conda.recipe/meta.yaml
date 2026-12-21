@@ -23,7 +23,7 @@ requirements:
     - bitarray >=0.8.1
     - cython >=0.23.1
     - optionloop >1.0.3
-    - cantera >=2.3.0
+    - cantera >=3.0.0
 
 test:
   imports:
